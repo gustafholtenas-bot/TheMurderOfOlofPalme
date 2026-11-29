@@ -224,6 +224,8 @@ struct TMOPENGINE_API FTMOPResolvedAppearancePart
 
     UPROPERTY(BlueprintReadOnly, Category="TMOP|Appearance")
     FLinearColor PrimaryColor = FLinearColor::White;
+    /** Set by the resolver when a player deliberately chooses an RGB colour. */
+    bool bOverridePrimaryColor = false; // TMOP_APPEARANCE_V2_20261128
 
     UPROPERTY(BlueprintReadOnly, Category="TMOP|Appearance")
     FLinearColor SecondaryColor = FLinearColor::White;

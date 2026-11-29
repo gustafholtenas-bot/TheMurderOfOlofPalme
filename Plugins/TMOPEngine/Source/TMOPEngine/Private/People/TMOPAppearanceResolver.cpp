@@ -539,6 +539,17 @@ FTMOPResolvedAppearancePart UTMOPAppearanceResolver::ResolvePart(
         Result.PrimaryColor = Override.PrimaryColor;
         Result.SecondaryColor = Override.SecondaryColor;
     }
+    // TMOP_APPEARANCE_V2_20261128: colour is independent of material choice.
+    // NPCs with ordinary presets keep their catalog colour unless opted in.
+    // Uses the existing FTMOPAppearancePartChoice.SecondaryColor alpha to mark
+    // explicit player colour selection without migrating the huge People row.
+    Result.bOverridePrimaryColor = Override.SecondaryColor.A < 0.0f;
+    if (Result.bOverridePrimaryColor)
+    {
+        Result.PrimaryColor = Override.PrimaryColor;
+        // Never forward the profile-only marker into material parameters.
+        Result.SecondaryColor.A = 1.0f;
+    }
     Result.bMaterialExplicitlyOverridden = !Override.MaterialOverride.IsNull();
 
     // Only infer a surface family; whether to use the new surface material

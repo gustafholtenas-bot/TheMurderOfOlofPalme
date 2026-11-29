@@ -5,6 +5,12 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
+#include "GroomComponent.h"
+#include "GroomAsset.h"
+#include "GroomBindingAsset.h"
+#include "Components/PointLightComponent.h" // TMOP_APPEARANCE_V2_20261128
+#include "Materials/MaterialInterface.h"
+#include "UObject/SoftObjectPath.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/MorphTarget.h"
@@ -60,6 +66,36 @@ void STMOPPlayerAppearancePanel::Construct(const FArguments& Args)
     Controls->AddSlot().AutoHeight().Padding(4)[PartRow(ETMOPAppearancePartType::Glasses, NSLOCTEXT("TMOP", "TMOPPlayerAppearancePanel.49345c1872c246e0", "Glasögon"))];
     Controls->AddSlot().AutoHeight().Padding(4)[PartRow(ETMOPAppearancePartType::FacialHair, NSLOCTEXT("TMOP", "TMOPPlayerAppearancePanel.056c6a86b897adaf", "Skägg/mustasch"))];
     Controls->AddSlot().AutoHeight().Padding(4)[PartRow(ETMOPAppearancePartType::Scarf, NSLOCTEXT("TMOP", "TMOPPlayerAppearancePanel.0d474ad3c36de3d1", "Halsduk"))];
+    // TMOP_APPEARANCE_V2_20261128: fabric and colour for all seven garments.
+    // These controls are inside the existing scroll box: no tiny scaled UI.
+    Controls->AddSlot().AutoHeight().Padding(4,12,4,4)[SNew(STextBlock)
+        .Text(FText::FromString(TEXT("MATERIAL OCH FÄRG")))];
+    Controls->AddSlot().AutoHeight().Padding(4)[SNew(SButton)
+        .Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("Plagg: %s  ▶"), *SelectedGarmentLabel())); })
+        .OnClicked(this, &STMOPPlayerAppearancePanel::NextGarment)];
+    Controls->AddSlot().AutoHeight().Padding(4)[SNew(SButton)
+        .Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("Material: %s  ▶"), *SelectedGarmentMaterialLabel())); })
+        .OnClicked(this, &STMOPPlayerAppearancePanel::NextGarmentMaterial)];
+    Controls->AddSlot().AutoHeight().Padding(4)[SNew(SButton)
+        .Text(FText::FromString(TEXT("Nästa tygfärg  ▶")))
+        .OnClicked(this, &STMOPPlayerAppearancePanel::NextGarmentPaletteColor)];
+    Controls->AddSlot().AutoHeight().Padding(4)[SNew(STextBlock)
+        .Text(FText::FromString(TEXT("Egen färg (RGB 0–255)")))];
+    TSharedRef<SHorizontalBox> RGB = SNew(SHorizontalBox);
+    const TCHAR* ChannelNames[] = {TEXT("R"),TEXT("G"),TEXT("B")};
+    for (int32 Channel=0; Channel<3; ++Channel)
+    {
+        RGB->AddSlot().FillWidth(1).Padding(2)[SNew(SVerticalBox)
+            + SVerticalBox::Slot().AutoHeight()[SNew(STextBlock)
+                .Text(FText::FromString(ChannelNames[Channel]))]
+            + SVerticalBox::Slot().AutoHeight()[SNew(SSpinBox<int32>)
+                .MinValue(0).MaxValue(255).Delta(1)
+                .Value_Lambda([this,Channel]{return GetGarmentColorChannel(Channel);})
+                .OnValueCommitted_Lambda([this,Channel](int32 V,ETextCommit::Type){ CommitGarmentColorChannel(Channel,V); })]];
+    }
+    Controls->AddSlot().AutoHeight().Padding(4)[RGB];
+    Controls->AddSlot().AutoHeight().Padding(4)[SNew(STextBlock).AutoWrapText(true)
+        .Text(FText::FromString(TEXT("Originalmaterial behåller importerade specialtexturer. Färgändring fungerar på material med PrimaryColor-parameter.")))];
     Controls->AddSlot().AutoHeight().Padding(4)[SNew(SButton).Text(FTMOPLocalization::Text(NSLOCTEXT("TMOP", "TMOPPlayerAppearancePanel.a25564d5ff9d9f9e", "Rotera förhandsvisning 45°")))
         .OnClicked_Lambda([this] { PreviewYaw += 45; RefreshPreview(); return FReply::Handled(); })];
     Controls->AddSlot().AutoHeight().Padding(4)[SNew(SButton).Text(FTMOPLocalization::Bind([this] {
@@ -116,6 +152,126 @@ void STMOPPlayerAppearancePanel::Construct(const FArguments& Args)
         + SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
             [SNew(SBox).HeightOverride(590)[Canvas]]]]]];
     RefreshPreview();
+}
+
+
+// TMOP_APPEARANCE_V2_20261128: appearance-panel-only fabric picker.
+// Material paths are the existing TMOP fabric instances; no new textures needed.
+namespace
+{
+    constexpr ETMOPAppearancePartType TMOPGarmentTypes[] = {
+        ETMOPAppearancePartType::Outerwear,
+        ETMOPAppearancePartType::UpperBody,
+        ETMOPAppearancePartType::Trousers,
+        ETMOPAppearancePartType::Footwear,
+        ETMOPAppearancePartType::Gloves,
+        ETMOPAppearancePartType::Scarf,
+        ETMOPAppearancePartType::Headwear
+    };
+    constexpr const TCHAR* TMOPGarmentNames[] = {
+        TEXT("Jacka"), TEXT("Tröja"), TEXT("Byxor"), TEXT("Skor"),
+        TEXT("Handskar"), TEXT("Halsduk"), TEXT("Hatt/mössa")
+    };
+    constexpr const TCHAR* TMOPFabricNames[] = {
+        TEXT("Originalmaterial"), TEXT("Bomull"), TEXT("Denim"),
+        TEXT("Läder"), TEXT("Quiltat"), TEXT("Syntet"), TEXT("Ylle")
+    };
+    constexpr const TCHAR* TMOPFabricPaths[] = {
+        TEXT(""),
+        TEXT("/Game/TMOP/Characters/Appearance/Materials/Clothing1986/MI_TMOP_Fabric_Cotton.MI_TMOP_Fabric_Cotton"),
+        TEXT("/Game/TMOP/Characters/Appearance/Materials/Clothing1986/MI_TMOP_Fabric_Denim.MI_TMOP_Fabric_Denim"),
+        TEXT("/Game/TMOP/Characters/Appearance/Materials/Clothing1986/MI_TMOP_Fabric_Leather.MI_TMOP_Fabric_Leather"),
+        TEXT("/Game/TMOP/Characters/Appearance/Materials/Clothing1986/MI_TMOP_Fabric_Quilted.MI_TMOP_Fabric_Quilted"),
+        TEXT("/Game/TMOP/Characters/Appearance/Materials/Clothing1986/MI_TMOP_Fabric_Synthetic.MI_TMOP_Fabric_Synthetic"),
+        TEXT("/Game/TMOP/Characters/Appearance/Materials/Clothing1986/MI_TMOP_Fabric_Wool.MI_TMOP_Fabric_Wool")
+    };
+    const FColor TMOPColourPalette[] = {
+        FColor(28,28,31), FColor(60,60,65), FColor(100,102,105),
+        FColor(185,178,163), FColor(226,217,199), FColor(244,240,226),
+        FColor(76,54,42), FColor(121,83,55), FColor(178,119,70),
+        FColor(53,62,53), FColor(70,89,59), FColor(50,73,92),
+        FColor(36,46,70), FColor(95,47,44), FColor(144,45,41),
+        FColor(159,99,107), FColor(159,143,61), FColor(107,81,120)
+    };
+    int32 TMOPManualFabricIndex(const TSoftObjectPtr<UMaterialInterface>& Material)
+    {
+        const FString Current = Material.ToSoftObjectPath().ToString();
+        for (int32 I=1; I<UE_ARRAY_COUNT(TMOPFabricPaths); ++I)
+            if (Current == TMOPFabricPaths[I]) return I;
+        return 0;
+    }
+}
+
+ETMOPAppearancePartType STMOPPlayerAppearancePanel::SelectedGarmentType() const
+{
+    const int32 Index = (EditingGarmentIndex + UE_ARRAY_COUNT(TMOPGarmentTypes)) % UE_ARRAY_COUNT(TMOPGarmentTypes);
+    return TMOPGarmentTypes[Index];
+}
+
+FString STMOPPlayerAppearancePanel::SelectedGarmentLabel() const
+{
+    return TMOPGarmentNames[(EditingGarmentIndex + UE_ARRAY_COUNT(TMOPGarmentTypes)) % UE_ARRAY_COUNT(TMOPGarmentTypes)];
+}
+
+FString STMOPPlayerAppearancePanel::SelectedGarmentMaterialLabel() const
+{
+    FTMOPPersonProfileRow Snapshot = Draft;
+    const auto& Choice = ATMOPPlayerAppearanceDirector::Choice(Snapshot, SelectedGarmentType());
+    if (!Choice.MaterialOverride.IsNull() && TMOPManualFabricIndex(Choice.MaterialOverride) == 0)
+        return TEXT("Eget material");
+    return TMOPFabricNames[TMOPManualFabricIndex(Choice.MaterialOverride)];
+}
+
+FReply STMOPPlayerAppearancePanel::NextGarment()
+{
+    EditingGarmentIndex = (EditingGarmentIndex + 1) % UE_ARRAY_COUNT(TMOPGarmentTypes);
+    return FReply::Handled();
+}
+
+FReply STMOPPlayerAppearancePanel::NextGarmentMaterial()
+{
+    auto& Choice = ATMOPPlayerAppearanceDirector::Choice(Draft, SelectedGarmentType());
+    // An arbitrary existing bespoke material starts at the original option.
+    const int32 Next = (TMOPManualFabricIndex(Choice.MaterialOverride) + 1) % UE_ARRAY_COUNT(TMOPFabricPaths);
+    if (Next == 0) Choice.MaterialOverride.Reset();
+    else Choice.MaterialOverride = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TMOPFabricPaths[Next]));
+    Apply();
+    return FReply::Handled();
+}
+
+FReply STMOPPlayerAppearancePanel::NextGarmentPaletteColor()
+{
+    auto& Choice = ATMOPPlayerAppearanceDirector::Choice(Draft, SelectedGarmentType());
+    const FColor Old = Choice.PrimaryColor.ToFColor(true);
+    int32 PaletteIndex = INDEX_NONE;
+    for (int32 I=0; I<UE_ARRAY_COUNT(TMOPColourPalette); ++I)
+        if (Old.R == TMOPColourPalette[I].R && Old.G == TMOPColourPalette[I].G && Old.B == TMOPColourPalette[I].B)
+        { PaletteIndex = I; break; }
+    const int32 Next = (PaletteIndex + 1) % UE_ARRAY_COUNT(TMOPColourPalette);
+    Choice.PrimaryColor = FLinearColor(TMOPColourPalette[Next]);
+    Choice.SecondaryColor.A = -1.0f; // Per-garment colour override marker (saved profile)
+    Apply();
+    return FReply::Handled();
+}
+
+int32 STMOPPlayerAppearancePanel::GetGarmentColorChannel(const int32 Channel) const
+{
+    FTMOPPersonProfileRow Snapshot = Draft;
+    const FColor C = ATMOPPlayerAppearanceDirector::Choice(Snapshot, SelectedGarmentType()).PrimaryColor.ToFColor(true);
+    return Channel == 0 ? C.R : (Channel == 1 ? C.G : C.B);
+}
+
+void STMOPPlayerAppearancePanel::CommitGarmentColorChannel(const int32 Channel, const int32 Value)
+{
+    auto& Choice = ATMOPPlayerAppearanceDirector::Choice(Draft, SelectedGarmentType());
+    FColor C = Choice.PrimaryColor.ToFColor(true);
+    const uint8 Byte = static_cast<uint8>(FMath::Clamp(Value,0,255));
+    if (Channel==0) C.R=Byte;
+    else if (Channel==1) C.G=Byte;
+    else C.B=Byte;
+    Choice.PrimaryColor = FLinearColor(C);
+    Choice.SecondaryColor.A = -1.0f; // Per-garment colour override marker (saved profile)
+    Apply();
 }
 
 TSharedRef<SWidget> STMOPPlayerAppearancePanel::PartRow(ETMOPAppearancePartType Type, const FText& Label)
@@ -176,9 +332,19 @@ FReply STMOPPlayerAppearancePanel::Cycle(ETMOPAppearancePartType Type, int32 Dir
     // Index zero is deliberately empty; there is no random fallback on removal.
     int32 Index = Part.bHidden ? 0 : List->IndexOfByKey(Part.CatalogId) + 1;
     Index = (Index + Direction + List->Num() + 1) % (List->Num() + 1);
+    const FTMOPAppearancePartChoice PreviousChoice = Part;
     Part = FTMOPAppearancePartChoice();
     Part.bHidden = Index == 0;
     if (Index > 0) Part.CatalogId = (*List)[Index - 1];
+    // TMOP_APPEARANCE_V2_20261128: retain selected fabric/colour per garment.
+    for (const auto Garment : TMOPGarmentTypes)
+        if (Garment == Type)
+        {
+            Part.MaterialOverride = PreviousChoice.MaterialOverride;
+            Part.PrimaryColor = PreviousChoice.PrimaryColor;
+            Part.SecondaryColor = PreviousChoice.SecondaryColor;
+            break;
+        }
     Apply();
     return FReply::Handled();
 }
@@ -238,6 +404,22 @@ void STMOPPlayerAppearancePanel::RefreshPreview()
     PreviewActor->AddInstanceComponent(Root);
     PreviewActor->SetRootComponent(Root);
     Root->RegisterComponent();
+    // TMOP_APPEARANCE_V2_20261128: two local studio lights.
+    // No changes to the lighting of the historical Stockholm world.
+    auto AddPreviewLight = [this, Root](const FName Name, const FVector Location, const float Power)
+    {
+        UPointLightComponent* Light = NewObject<UPointLightComponent>(PreviewActor.Get(), Name);
+        PreviewActor->AddInstanceComponent(Light);
+        Light->SetupAttachment(Root);
+        Light->SetMobility(EComponentMobility::Movable);
+        Light->SetRelativeLocation(Location);
+        Light->SetIntensity(Power);
+        Light->SetAttenuationRadius(1200.0f);
+        Light->SetCastShadows(false);
+        Light->RegisterComponent();
+    };
+    AddPreviewLight(TEXT("TMOP_Preview_KeyLight"), FVector(190,-210,200), 14000.0f);
+    AddPreviewLight(TEXT("TMOP_Preview_FillLight"), FVector(40,220,150), 9000.0f);
     PreviewActor->SetActorLocation(Player->GetActorLocation() + FVector(0, 0, 10000));
     PreviewActor->SetActorRotation(FRotator(0, PreviewYaw, 0));
     auto* Capture = NewObject<USceneCaptureComponent2D>(PreviewActor.Get());
@@ -250,7 +432,9 @@ void STMOPPlayerAppearancePanel::RefreshPreview()
     Capture->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
     Capture->ProjectionType = ECameraProjectionMode::Perspective;
     Capture->FOVAngle = 30;
-    Capture->ShowFlags.SetLighting(false);
+    // TMOP_APPEARANCE_V2_20261128: evaluate actual lit fabric materials.
+    Capture->ShowFlags.SetLighting(true);
+    Capture->ShowFlags.SetEyeAdaptation(false);
     Capture->ShowFlags.SetAtmosphere(false);
     Capture->ShowFlags.SetFog(false);
     Capture->RegisterComponent();
@@ -259,6 +443,7 @@ void STMOPPlayerAppearancePanel::RefreshPreview()
     Capture->SetWorldRotation(FRotator(0, 180, 0));
     TArray<UMeshComponent*> Sources;
     FBox PreviewBounds(ForceInit);
+    USkeletalMeshComponent* PreviewBody = nullptr;
     Player->GetComponents<UMeshComponent>(Sources);
     for (UMeshComponent* Source : Sources)
     {
@@ -270,6 +455,7 @@ void STMOPPlayerAppearancePanel::RefreshPreview()
             if (!Skeletal->GetSkeletalMeshAsset()) continue;
             auto* NewMesh = NewObject<USkeletalMeshComponent>(PreviewActor.Get());
             NewMesh->SetSkeletalMesh(Skeletal->GetSkeletalMeshAsset());
+            if (Source == Player->GetMesh()) PreviewBody = NewMesh;
             // Independent reference pose: never depend on a hidden/paused in-world leader.
             NewMesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
             for (UMorphTarget* Morph : Skeletal->GetSkeletalMeshAsset()->GetMorphTargets())
@@ -299,6 +485,36 @@ void STMOPPlayerAppearancePanel::RefreshPreview()
         Capture->ShowOnlyComponent(Copy);
         Copy->UpdateBounds();
         PreviewBounds += Copy->Bounds.GetBox();
+    }
+    // TMOP_PLAYER_GROOM_UE58: show the same Groom in the preview render target.
+    // Previewing via the in-world player actor would not work because the
+    // displayed character is an independent clone 10,000 cm above the level.
+    if (PreviewBody)
+    {
+        TArray<UGroomComponent*> PlayerGrooms;
+        Player->GetComponents<UGroomComponent>(PlayerGrooms);
+        for (UGroomComponent* SourceGroom : PlayerGrooms)
+        {
+            if (!IsValid(SourceGroom) || !SourceGroom->IsVisible() ||
+                SourceGroom->bHiddenInGame ||
+                !SourceGroom->ComponentHasTag(TEXT("TMOP_Player_Groom")) ||
+                !IsValid(SourceGroom->GroomAsset.Get())) continue;
+
+            UGroomComponent* PreviewGroom = NewObject<UGroomComponent>(PreviewActor.Get());
+            PreviewActor->AddInstanceComponent(PreviewGroom);
+            PreviewGroom->SetupAttachment(PreviewBody, SourceGroom->GetAttachSocketName());
+            PreviewGroom->SetRelativeTransform(SourceGroom->GetRelativeTransform());
+            PreviewGroom->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            PreviewGroom->SetCastShadow(false);
+            PreviewGroom->RegisterComponent();
+            PreviewGroom->SetGroomAsset(SourceGroom->GroomAsset.Get(),
+                SourceGroom->BindingAsset.Get(), false);
+            for (int32 I = 0; I < SourceGroom->GetNumMaterials(); ++I)
+                PreviewGroom->SetMaterial(I, SourceGroom->GetMaterial(I));
+            PreviewGroom->SetHiddenInGame(false);
+            PreviewGroom->SetVisibleInSceneCaptureOnly(true);
+            Capture->ShowOnlyComponent(PreviewGroom);
+        }
     }
     if (PreviewBounds.IsValid)
     {

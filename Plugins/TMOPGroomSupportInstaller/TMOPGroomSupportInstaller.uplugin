@@ -1,0 +1,12 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1.0",
+  "FriendlyName": "TMOP Groom Support Installer",
+  "Description": "Contains a one-time validated source update installer for TMOPEngine Groom-based NPC and player hair selection. Not a standalone runtime implementation.",
+  "Category": "TMOP",
+  "EnabledByDefault": false,
+  "CanContainContent": false,
+  "Installed": false,
+  "Modules": []
+}

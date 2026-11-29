@@ -1,0 +1,13 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1.0.0",
+  "FriendlyName": "TMOP Female Outerwear Catalog Updater",
+  "Description": "Editor-only Python tool to update DT_TMOP_AppearanceAssets with imported female outerwear meshes (UE 5.8).",
+  "Category": "TMOP",
+  "CreatedBy": "TMOP",
+  "CanContainContent": true,
+  "EnabledByDefault": false,
+  "IsBetaVersion": true,
+  "Plugins": [{"Name": "PythonScriptPlugin", "Enabled": true}]
+}

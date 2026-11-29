@@ -9,6 +9,9 @@
   "CanContainContent": true,
   "IsBetaVersion": true,
   "Installed": false,
+  "Plugins": [
+    { "Name": "HairStrands", "Enabled": true }
+  ],
   "Modules": [
     { "Name": "TMOPEngine", "Type": "Runtime", "LoadingPhase": "Default" },
     { "Name": "TMOPEngineEditor", "Type": "Editor", "LoadingPhase": "Default" }

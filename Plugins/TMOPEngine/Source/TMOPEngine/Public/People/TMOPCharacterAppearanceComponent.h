@@ -44,6 +44,17 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TMOP|Appearance|Fabric")
     bool bEnableAutomaticCivilianFabricMaterials = true;
 
+    /** Catalog rows with no Material use the selected fabric on their garment
+     * slot. Set SurfaceType=PreserveCatalog on any bespoke mesh material that
+     * must remain unchanged. Old palette MIs are still replaced automatically. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TMOP|Appearance|Fabric")
+    bool bUseFabricForUnassignedCivilianMaterials = true;
+
+    /** Print which fabric/material/slot each garment receives during spawn.
+     * Debug only: can produce extensive logs for a city with 1000 NPCs. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TMOP|Appearance|Fabric|Debug")
+    bool bLogCivilianFabricAssignments = false;
+
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TMOP|Appearance|Body",
         meta=(ClampMin="100.0", Units="cm"))
     float BodyReferenceHeightCentimeters = 180.0f;

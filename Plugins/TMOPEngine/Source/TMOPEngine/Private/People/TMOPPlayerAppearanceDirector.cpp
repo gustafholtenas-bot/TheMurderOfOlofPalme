@@ -9,6 +9,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "People/TMOPAppearanceResolver.h"
+#include "People/TMOPPlayerGroomRuntime.h"
+#include "People/TMOPPlayerGroomRuntime.h"
 #include "People/TMOPCharacterAppearanceComponent.h"
 #include "People/TMOPPersonRegistrySubsystem.h"
 #include "TimerManager.h"
@@ -177,8 +179,29 @@ bool ATMOPPlayerAppearanceDirector::ApplyResolvedPart(
 
     if (UMaterialInterface* Material = Part.Material.LoadSynchronous())
     {
+        // TMOP_APPEARANCE_V2_20261128: only manually selected clothing materials
+        // replace garment surface slots. Original police/guard/catalog materials
+        // remain unchanged when MaterialOverride is empty.
+        const bool bManualGarmentSurface = Part.bMaterialExplicitlyOverridden &&
+            (Part.PartType == ETMOPAppearancePartType::Outerwear ||
+             Part.PartType == ETMOPAppearancePartType::UpperBody ||
+             Part.PartType == ETMOPAppearancePartType::Trousers ||
+             Part.PartType == ETMOPAppearancePartType::Footwear ||
+             Part.PartType == ETMOPAppearancePartType::Gloves ||
+             Part.PartType == ETMOPAppearancePartType::Scarf);
+        const TArray<FName> SlotNames = bManualGarmentSurface
+            ? Component->GetMaterialSlotNames() : TArray<FName>();
         for (int32 Index = 0; Index < Component->GetNumMaterials(); ++Index)
         {
+            if (bManualGarmentSurface)
+            {
+                if (Part.SurfaceMaterialSlotNames.IsEmpty() && Index != 0)
+                    continue;
+                if (!Part.SurfaceMaterialSlotNames.IsEmpty() &&
+                    (!SlotNames.IsValidIndex(Index) ||
+                     !Part.SurfaceMaterialSlotNames.Contains(SlotNames[Index])))
+                    continue;
+            }
             UMaterialInstanceDynamic* Dynamic =
                 Component->CreateDynamicMaterialInstance(Index, Material);
             if (Dynamic == nullptr) continue;
@@ -194,6 +217,23 @@ bool ATMOPPlayerAppearanceDirector::ApplyResolvedPart(
                 Part.ObscurityAmount);
         }
     }
+
+    // TMOP_APPEARANCE_V2_20261128: colour an imported original material
+    // without replacing its texture; only materials with PrimaryColor react.
+    if (Part.bOverridePrimaryColor && Part.Material.IsNull())
+    {
+        const TArray<FName> Names = Component->GetMaterialSlotNames();
+        for (int32 Index=0; Index<Component->GetNumMaterials(); ++Index)
+        {
+            if (Part.SurfaceMaterialSlotNames.IsEmpty() && Index != 0) continue;
+            if (!Part.SurfaceMaterialSlotNames.IsEmpty() &&
+                (!Names.IsValidIndex(Index) ||
+                 !Part.SurfaceMaterialSlotNames.Contains(Names[Index]))) continue;
+            if (UMaterialInstanceDynamic* Dynamic = Component->CreateAndSetMaterialInstanceDynamic(Index))
+                Dynamic->SetVectorParameterValue(TEXT("PrimaryColor"), Part.PrimaryColor);
+        }
+    }
+
     return true;
 }
 
@@ -379,6 +419,17 @@ bool ATMOPPlayerAppearanceDirector::ApplyResolvedHeadwear(
     if (UMaterialInterface* Material = Part.Material.LoadSynchronous())
         for (int32 Index = 0; Index < Component->GetNumMaterials(); ++Index)
         {
+            // TMOP_APPEARANCE_V2_20261128: keep trims when choosing hat fabric.
+            if (Part.bMaterialExplicitlyOverridden)
+            {
+                if (Part.SurfaceMaterialSlotNames.IsEmpty() && Index != 0)
+                    continue;
+                const TArray<FName> SlotNames = Component->GetMaterialSlotNames();
+                if (!Part.SurfaceMaterialSlotNames.IsEmpty() &&
+                    (!SlotNames.IsValidIndex(Index) ||
+                     !Part.SurfaceMaterialSlotNames.Contains(SlotNames[Index])))
+                    continue;
+            }
             UMaterialInstanceDynamic* Dynamic =
                 Component->CreateDynamicMaterialInstance(Index, Material);
             if (Dynamic == nullptr) continue;
@@ -389,6 +440,23 @@ bool ATMOPPlayerAppearanceDirector::ApplyResolvedHeadwear(
             Dynamic->SetScalarParameterValue(TEXT("TMOP_ObscurityAmount"),
                 Part.ObscurityAmount);
         }
+
+    // TMOP_APPEARANCE_V2_20261128: colour an imported original material
+    // without replacing its texture; only materials with PrimaryColor react.
+    if (Part.bOverridePrimaryColor && Part.Material.IsNull())
+    {
+        const TArray<FName> Names = Component->GetMaterialSlotNames();
+        for (int32 Index=0; Index<Component->GetNumMaterials(); ++Index)
+        {
+            if (Part.SurfaceMaterialSlotNames.IsEmpty() && Index != 0) continue;
+            if (!Part.SurfaceMaterialSlotNames.IsEmpty() &&
+                (!Names.IsValidIndex(Index) ||
+                 !Part.SurfaceMaterialSlotNames.Contains(Names[Index]))) continue;
+            if (UMaterialInstanceDynamic* Dynamic = Component->CreateAndSetMaterialInstanceDynamic(Index))
+                Dynamic->SetVectorParameterValue(TEXT("PrimaryColor"), Part.PrimaryColor);
+        }
+    }
+
     return true;
 }
 
@@ -571,11 +639,33 @@ bool ATMOPPlayerAppearanceDirector::ApplyPlayerAppearance()
             ResolvedAppearance.Face);
         bSuccess &= ApplyResolvedPart(Character, Body, TEXT("TMOP_Player_Hair"),
             ResolvedAppearance.Hair);
+        // TMOP_PLAYER_GROOM_UE58: only the selected local player gets strand hair.
+        // Keep the old skeletal hair as a zero-cost fallback when no groom is loaded.
+        if (FTMOPPlayerGroomRuntime::Apply(Character, Body, Profile,
+            ResolvedAppearance, PlayerIndex))
+        {
+            for (USkeletalMeshComponent* Part : ManagedPartComponents)
+                if (IsValid(Part) && Part->GetFName() == TEXT("TMOP_Player_Hair"))
+                    Part->SetVisibility(false, true);
+        }
+        // TMOP_PLAYER_GROOM_UE58: only the selected local player gets strand hair.
+        // Keep the old skeletal hair as a zero-cost fallback when no groom is loaded.
+        if (FTMOPPlayerGroomRuntime::Apply(Character, Body, Profile,
+            ResolvedAppearance, PlayerIndex))
+        {
+            for (USkeletalMeshComponent* Part : ManagedPartComponents)
+                if (IsValid(Part) && Part->GetFName() == TEXT("TMOP_Player_Hair"))
+                    Part->SetVisibility(false, true);
+        }
         bSuccess &= ApplyResolvedFaceAccessory(Character, Body,
             TEXT("TMOP_Player_FacialHair"), TEXT("TMOP_Player_FacialHair_Static"),
             TEXT("FacialHairSocket"), ResolvedAppearance.Face.HeadAccessoryFit.FacialHairOffset,
             ResolvedAppearance.FacialHair);
     }
+    if (ResolvedAppearance.bUsesBespokeMetaHuman)
+        FTMOPPlayerGroomRuntime::Clear(Character); // preserve bespoke head system
+    if (ResolvedAppearance.bUsesBespokeMetaHuman)
+        FTMOPPlayerGroomRuntime::Clear(Character); // preserve bespoke head system
     bSuccess &= ApplyResolvedPart(Character, Body, TEXT("TMOP_Player_Outerwear"),
         ResolvedAppearance.Outerwear);
     bSuccess &= ApplyResolvedPart(Character, Body, TEXT("TMOP_Player_UpperBody"),
@@ -619,6 +709,8 @@ bool ATMOPPlayerAppearanceDirector::ApplyPlayerAppearance()
 
 void ATMOPPlayerAppearanceDirector::ClearPlayerAppearance()
 {
+    FTMOPPlayerGroomRuntime::Clear(ResolveTargetCharacter());
+    FTMOPPlayerGroomRuntime::Clear(ResolveTargetCharacter());
     for (USkeletalMeshComponent* Component : ManagedPartComponents)
     {
         if (!IsValid(Component)) continue;

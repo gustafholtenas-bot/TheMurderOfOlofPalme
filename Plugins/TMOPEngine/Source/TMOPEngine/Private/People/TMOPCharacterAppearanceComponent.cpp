@@ -13,6 +13,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "People/TMOPAppearanceResolver.h"
@@ -21,12 +22,37 @@
 
 namespace
 {
-// Only the original shared colour MIs are eligible for automatic replacement.
-// Bespoke police, security guard, uniform and per-person materials are untouched.
+// The original civilian colour MIs may have been duplicated or renamed.
+// Also recognize instances whose *master* is the original Clothing1986 shader.
+// Never classify bespoke materials merely because they are in the same folder.
 bool IsGenericCivilianClothingMaterial(const TSoftObjectPtr<UMaterialInterface>& Material)
 {
+    if (Material.IsNull()) return false;
+    constexpr TCHAR OldPalettePrefix[] =
+        TEXT("/Game/TMOP/Characters/Appearance/Materials/Clothing1986/MI_TMOP_Clothing_");
+    if (Material.ToSoftObjectPath().GetAssetPathString().StartsWith(OldPalettePrefix))
+        return true;
+
+    UMaterialInterface* Loaded = Material.LoadSynchronous();
+    const UMaterial* Master = IsValid(Loaded) ? Loaded->GetMaterial() : nullptr;
+    return IsValid(Master) && Master->GetPathName().StartsWith(
+        TEXT("/Game/TMOP/Characters/Appearance/Materials/Clothing1986/M_TMOP_Clothing1986."));
+}
+
+bool IsFabricInstance(const TSoftObjectPtr<UMaterialInterface>& Material)
+{
     return Material.ToSoftObjectPath().GetAssetPathString().StartsWith(
-        TEXT("/Game/TMOP/Characters/Appearance/Materials/Clothing1986/MI_TMOP_Clothing_"));
+        TEXT("/Game/TMOP/Characters/Appearance/Materials/Clothing1986/MI_TMOP_Fabric_"));
+}
+
+bool IsCivilianFabricPart(const ETMOPAppearancePartType PartType)
+{
+    return PartType == ETMOPAppearancePartType::Outerwear ||
+        PartType == ETMOPAppearancePartType::UpperBody ||
+        PartType == ETMOPAppearancePartType::Trousers ||
+        PartType == ETMOPAppearancePartType::Footwear ||
+        PartType == ETMOPAppearancePartType::Gloves ||
+        PartType == ETMOPAppearancePartType::Scarf;
 }
 
 bool IsProtectedUniformSelection(const FName CatalogId)
@@ -291,6 +317,11 @@ bool UTMOPCharacterAppearanceComponent::ApplyAppearance()
     if (ProfileComponent->Profile.AppearanceProfile.bUseMetaHumanHybridHead)
         ResolvedAppearance.bUsesBespokeMetaHuman = false;
     const bool bMetaHuman = ResolvedAppearance.bUsesBespokeMetaHuman;
+    // TMOP_NPC_MALE_MORPHS_ONLY_20261128
+    // Applies only to historical NPCs. The separate player appearance director
+    // intentionally keeps its existing morph behavior for both Manny and Quinn.
+    const bool bUseMaleNPCBodyMorphs =
+        ProfileComponent->Profile.Gender == ETMOPPersonGender::Male;
     const bool bHasExplicitResolvedBody = !ResolvedAppearance.Body.Mesh.IsNull();
     if (!bMetaHuman && bAutomaticallySelectMannyOrQuinnByGender &&
         ((bOuterwearOnlyPilotMode &&
@@ -300,6 +331,11 @@ bool UTMOPCharacterAppearanceComponent::ApplyAppearance()
         ApplyAutomaticGenderBody(Agent, ProfileComponent->Profile.Gender);
     }
 
+    // A reused male->female NPC must never inherit its previous body morphs.
+    // Also covers outerwear-only pilot mode, which skips normal body setup.
+    if (!bUseMaleNPCBodyMorphs && IsValid(Agent->BodyMesh))
+        Agent->BodyMesh->ClearMorphTargets();
+
     if (bOuterwearOnlyPilotMode &&
         !ProfileComponent->Profile.AppearanceProfile.bUseMetaHumanHybridHead)
     {
@@ -307,9 +343,17 @@ bool UTMOPCharacterAppearanceComponent::ApplyAppearance()
             Agent->OuterwearMesh, ResolvedAppearance.Outerwear, false);
         if (bOuterwearApplied)
         {
-            ApplyMorphs(Agent->OuterwearMesh,
-                ProfileComponent->Profile.AppearanceProfile,
-                ResolvedAppearance.BodyBuild);
+            if (!bUseMaleNPCBodyMorphs)
+            {
+                // Keep the authored jacket mesh at its imported Basis shape.
+                Agent->OuterwearMesh->ClearMorphTargets();
+            }
+            else
+            {
+                ApplyMorphs(Agent->OuterwearMesh,
+                    ProfileComponent->Profile.AppearanceProfile,
+                    ResolvedAppearance.BodyBuild);
+            }
             ApplyBodyRegionMask(Agent);
             ApplyPerformanceSettings(Agent);
         }
@@ -351,8 +395,38 @@ bool UTMOPCharacterAppearanceComponent::ApplyAppearance()
         SocketGlassesMesh, Agent->GlassesMesh, DefaultGlassesSocket,
         ResolvedAppearance.Face.HeadAccessoryFit.GlassesOffset,
         TEXT("GlassesStaticMesh"), TEXT("Glasses"));
-    ApplyModularMorphs(Agent, ProfileComponent->Profile.AppearanceProfile,
-        ResolvedAppearance.BodyBuild, !bMetaHuman);
+    if (!bUseMaleNPCBodyMorphs)
+    {
+        // Female NPC clothes remain at their imported Basis/default geometry.
+        // Clear even hidden parts so a previously morphed male NPC cannot leak
+        // values into a later non-male appearance when a pooled agent is reused.
+        for (USkeletalMeshComponent* Part : {
+            Agent->OuterwearMesh.Get(), Agent->UpperBodyMesh.Get(),
+            Agent->TrousersMesh.Get(), Agent->FootwearMesh.Get(),
+            Agent->GlovesMesh.Get(), Agent->ScarfMesh.Get(),
+            Agent->HeadwearMesh.Get() })
+        {
+            if (IsValid(Part)) Part->ClearMorphTargets();
+        }
+        // Non-MetaHuman hair, face and accessories previously received body
+        // morphs through ApplyModularMorphs as well. Clear those old values,
+        // then let ApplyFaceMorphs below restore the independent facial shape.
+        if (!bMetaHuman)
+        {
+            for (USkeletalMeshComponent* Part : {
+                Agent->FaceMesh.Get(), Agent->HairMesh.Get(),
+                Agent->FacialHairMesh.Get(), Agent->GlassesMesh.Get() })
+            {
+                if (IsValid(Part)) Part->ClearMorphTargets();
+            }
+        }
+    }
+    else
+    {
+        ApplyModularMorphs(Agent, ProfileComponent->Profile.AppearanceProfile,
+            ResolvedAppearance.BodyBuild, !bMetaHuman);
+    }
+    // Facial morphs are separate from body morphs and stay unchanged.
     if (!bMetaHuman)
         ApplyFaceMorphs(Agent->FaceMesh, ResolvedAppearance.FaceMorphs);
     ApplyHybridHead(Agent);
@@ -540,8 +614,17 @@ void UTMOPCharacterAppearanceComponent::ApplyBodyAndProportions(
     FVector Scale = BaseBodyRelativeScale;
     Scale.Z *= HeightScale;
     Agent->BodyMesh->SetRelativeScale3D(Scale);
-    ApplyMorphs(Agent->BodyMesh, ProfileComponent->Profile.AppearanceProfile,
-        ResolvedAppearance.BodyBuild);
+    if (ProfileComponent->Profile.Gender != ETMOPPersonGender::Male)
+    {
+        // Female Quinn/custom body is left at its authored Basis shape.
+        // Preserve historical height scaling, skeletal animation and materials.
+        Agent->BodyMesh->ClearMorphTargets();
+    }
+    else
+    {
+        ApplyMorphs(Agent->BodyMesh, ProfileComponent->Profile.AppearanceProfile,
+            ResolvedAppearance.BodyBuild);
+    }
 }
 
 void UTMOPCharacterAppearanceComponent::ApplyMorphs(
@@ -737,32 +820,46 @@ bool UTMOPCharacterAppearanceComponent::ApplyPart(
     Component->SetHiddenInGame(false, false);
     // Reset previous material overrides when switching an appearance asset.
     Component->EmptyOverrideMaterials();
-    // The fabric pack is opt-in by asset family: old projects lacking the new
-    // fabric MIs continue to render exactly as before.
-    UMaterialInterface* Material = nullptr;
+    // Resolve by the historical garment's civilian surface type. An empty
+    // catalog material used to be the main reason that the six fabric MIs
+    // never appeared on imported clothing meshes.
+    //
+    // Explicit individual material overrides, unknown/obscured clothing,
+    // uniforms, PreserveCatalog and authored non-generic catalog materials
+    // remain protected. Mesh material slots other than the fabric surface
+    // (usually slot 0) keep their original authored materials.
+    const bool bCivilianPart = IsCivilianFabricPart(Part.PartType);
+    const bool bProtectedSelection = IsProtectedUniformSelection(Part.CatalogId);
+    const bool bSourceIsOldPalette = IsGenericCivilianClothingMaterial(Part.Material);
+    const bool bSourceIsFabric = IsFabricInstance(Part.Material);
+    const bool bSourceUnassigned = Part.Material.IsNull();
+    const bool bHasSurface = GetFabricMaterialPath(Part.SurfaceType) != nullptr;
+    const bool bAllowedSource = bSourceIsOldPalette ||
+        (bSourceUnassigned && bUseFabricForUnassignedCivilianMaterials);
     const bool bEligibleForAutoFabric =
-        bEnableAutomaticCivilianFabricMaterials &&
+        bEnableAutomaticCivilianFabricMaterials && bCivilianPart &&
+        bHasSurface && bAllowedSource &&
         !Part.bUsesObscuredFallback && !Part.bMaterialExplicitlyOverridden &&
-        !IsProtectedUniformSelection(Part.CatalogId) &&
-        IsGenericCivilianClothingMaterial(Part.Material) &&
-        GetFabricMaterialPath(Part.SurfaceType) != nullptr;
-    if (bEligibleForAutoFabric)
-        Material = LoadFabricMaterial(GetWorld(), Part.SurfaceType);
+        !bProtectedSelection;
+
+    UMaterialInterface* Material = bEligibleForAutoFabric
+        ? LoadFabricMaterial(GetWorld(), Part.SurfaceType) : nullptr;
     const bool bUsingAutoFabric = Material != nullptr;
     if (Material == nullptr)
         Material = Part.Material.LoadSynchronous();
     if (Part.bUsesObscuredFallback && Material == nullptr)
         Material = ObscuredMaterialOverride.LoadSynchronous();
+    // Also preserve buttons/zippers when a fabric MI is assigned directly to
+    // a catalog row rather than selected automatically.
+    const bool bUsingFabricFamily = bUsingAutoFabric || bSourceIsFabric;
     const TArray<FName> SlotNames =
-        bUsingAutoFabric && !Part.SurfaceMaterialSlotNames.IsEmpty()
+        bUsingFabricFamily && !Part.SurfaceMaterialSlotNames.IsEmpty()
         ? Component->GetMaterialSlotNames() : TArray<FName>();
+    int32 AppliedSlots = 0;
     if (Material != nullptr)
         for (int32 Index = 0; Index < Component->GetNumMaterials(); ++Index)
         {
-            // With a new fabric, slot 0 is the default garment surface. Other
-            // authored slots (buttons, buckles, zippers) must retain their own
-            // materials. A DataTable row may name the exact fabric slots.
-            if (bUsingAutoFabric)
+            if (bUsingFabricFamily)
             {
                 if (Part.SurfaceMaterialSlotNames.IsEmpty())
                 {
@@ -777,6 +874,7 @@ bool UTMOPCharacterAppearanceComponent::ApplyPart(
             UMaterialInstanceDynamic* Dynamic =
                 Component->CreateDynamicMaterialInstance(Index, Material);
             if (Dynamic == nullptr) continue;
+            ++AppliedSlots;
             if (Part.PartType != ETMOPAppearancePartType::Hair &&
                 Part.PartType != ETMOPAppearancePartType::FacialHair)
             {
@@ -788,6 +886,39 @@ bool UTMOPCharacterAppearanceComponent::ApplyPart(
             Dynamic->SetScalarParameterValue(TEXT("TMOP_ObscurityAmount"),
                 Part.ObscurityAmount);
         }
+
+    if (bLogCivilianFabricAssignments && bCivilianPart)
+    {
+        const FString SourceName = bSourceUnassigned
+            ? TEXT("<mesh default / no catalog override>")
+            : Part.Material.ToSoftObjectPath().ToString();
+        const FString SelectedName = IsValid(Material)
+            ? Material->GetPathName() : TEXT("<mesh default>");
+        UE_LOG(LogTemp, Display,
+            TEXT("TMOP Fabric: Agent='%s' Part='%s' Catalog='%s' Type='%s' Source='%s' Chosen='%s' Auto=%s Slots=%d/%d Unknown=%s Protected=%s"),
+            *GetNameSafe(GetOwner()),
+            *UEnum::GetValueAsString(Part.PartType),
+            *Part.CatalogId.ToString(),
+            *UEnum::GetValueAsString(Part.SurfaceType),
+            *SourceName, *SelectedName,
+            bUsingAutoFabric ? TEXT("YES") : TEXT("NO"),
+            AppliedSlots, Component->GetNumMaterials(),
+            Part.bUsesObscuredFallback ? TEXT("YES") : TEXT("NO"),
+            bProtectedSelection ? TEXT("YES") : TEXT("NO"));
+        if (bUsingFabricFamily && AppliedSlots == 0)
+        {
+            UE_LOG(LogTemp, Warning,
+                TEXT("TMOP Fabric: '%s' could not apply fabric to '%s'. Check SurfaceMaterialSlotNames and the skeletal mesh material slots."),
+                *GetNameSafe(GetOwner()), *Part.CatalogId.ToString());
+        }
+        if (bEligibleForAutoFabric && !bUsingAutoFabric)
+        {
+            UE_LOG(LogTemp, Warning,
+                TEXT("TMOP Fabric: material missing for '%s' surface '%s'. Check MI_TMOP_Fabric_ assets and their paths."),
+                *Part.CatalogId.ToString(),
+                *UEnum::GetValueAsString(Part.SurfaceType));
+        }
+    }
     return Component->GetSkeletalMeshAsset() != nullptr;
 }
 

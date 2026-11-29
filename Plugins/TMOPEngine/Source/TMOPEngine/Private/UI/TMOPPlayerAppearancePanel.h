@@ -34,6 +34,15 @@ private:
     FReply ChangeGender();
     FReply ChangeBuild();
     FReply ChangeColor();
+    // TMOP_APPEARANCE_V2_20261128: player clothing material and colour editor.
+    ETMOPAppearancePartType SelectedGarmentType() const;
+    FString SelectedGarmentLabel() const;
+    FString SelectedGarmentMaterialLabel() const;
+    FReply NextGarment();
+    FReply NextGarmentMaterial();
+    FReply NextGarmentPaletteColor();
+    int32 GetGarmentColorChannel(int32 Channel) const;
+    void CommitGarmentColorChannel(int32 Channel, int32 Value);
     FText PartLabel(ETMOPAppearancePartType Type) const;
     TSharedRef<SWidget> PartRow(ETMOPAppearancePartType Type, const FText& Label);
     TWeakObjectPtr<ATMOPPlayerCharacter> Player;
@@ -49,6 +58,7 @@ private:
     TWeakObjectPtr<USceneCaptureComponent2D> PendingCapture;
     int32 CaptureDelayFrames = 0;
     float PreviewYaw = 0;
+    int32 EditingGarmentIndex = 0; // TMOP_APPEARANCE_V2_20261128
     bool bStartup = false;
     TAttribute<bool> Ready;
     FSimpleDelegate OnEdited;
