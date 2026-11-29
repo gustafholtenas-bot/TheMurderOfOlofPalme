@@ -165,7 +165,10 @@ bool FTMOPPlayerGroomRuntime::Apply(
         FAttachmentTransformRules::SnapToTargetNotIncludingScale, Socket);
     Groom->SetRelativeTransform(Binding ? FTransform::Identity : RigidOffset);
     Groom->EmptyOverrideMaterials();
-    Groom->SetGroomAsset(GroomAsset, Binding, false);
+    // TMOP UE 5.8: refresh simulation data when a player selects a Groom.
+    Groom->SetGroomAsset(GroomAsset, Binding, true);
+    Groom->SetEnableSimulation(true);
+    Groom->UpdateHairSimulation();
     Groom->SetOwnerNoSee(Body->bOwnerNoSee);
     Groom->SetOnlyOwnerSee(Body->bOnlyOwnerSee);
     Groom->SetHiddenInGame(false);

@@ -1,4 +1,5 @@
 #include "People/TMOPPlayerAppearanceDirector.h"
+#include "People/TMOPGroomSupport.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -607,7 +608,8 @@ bool ATMOPPlayerAppearanceDirector::ApplyPlayerAppearance()
         if (const auto* Material = HairDefaults.Find(Key))
             if (!Material->IsNull()) Part.Material = *Material;
     };
-    ChooseMaterial(ResolvedAppearance.Hair, Profile.AppearanceProfile.Hair, HairKey);
+    if (ResolvedAppearance.Hair.Groom.IsNull())
+        ChooseMaterial(ResolvedAppearance.Hair, Profile.AppearanceProfile.Hair, HairKey);
     ChooseMaterial(ResolvedAppearance.FacialHair, Profile.AppearanceProfile.FacialHair, BeardKey);
     for (UStaticMeshComponent* Accessory : ManagedFaceAccessories)
         if (IsValid(Accessory))
@@ -639,6 +641,7 @@ bool ATMOPPlayerAppearanceDirector::ApplyPlayerAppearance()
             ResolvedAppearance.Face);
         bSuccess &= ApplyResolvedPart(Character, Body, TEXT("TMOP_Player_Hair"),
             ResolvedAppearance.Hair);
+        bSuccess &= FTMOPGroomSupport::Apply(Character, Body, ResolvedAppearance.Hair);
         // TMOP_PLAYER_GROOM_UE58: only the selected local player gets strand hair.
         // Keep the old skeletal hair as a zero-cost fallback when no groom is loaded.
         if (FTMOPPlayerGroomRuntime::Apply(Character, Body, Profile,
@@ -709,6 +712,7 @@ bool ATMOPPlayerAppearanceDirector::ApplyPlayerAppearance()
 
 void ATMOPPlayerAppearanceDirector::ClearPlayerAppearance()
 {
+    FTMOPGroomSupport::Clear(ResolveTargetCharacter());
     FTMOPPlayerGroomRuntime::Clear(ResolveTargetCharacter());
     FTMOPPlayerGroomRuntime::Clear(ResolveTargetCharacter());
     for (USkeletalMeshComponent* Component : ManagedPartComponents)

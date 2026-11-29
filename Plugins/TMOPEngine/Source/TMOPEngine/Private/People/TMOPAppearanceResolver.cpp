@@ -7,7 +7,7 @@ namespace
 bool HasUsableGeometry(const FTMOPAppearanceAssetRow& Asset)
 {
     return Asset.PartType == ETMOPAppearancePartType::Hair
-        ? !Asset.Mesh.IsNull()
+        ? (!Asset.Mesh.IsNull() || !Asset.Groom.IsNull())
         : (!Asset.Mesh.IsNull() || !Asset.StaticMesh.IsNull());
 }
 
@@ -259,6 +259,8 @@ void CopyAsset(const FTMOPAppearanceAssetRow& Asset,
 {
     Out.CatalogId = Asset.CatalogId;
     Out.Mesh = Asset.Mesh;
+    Out.Groom = Asset.Groom;
+    Out.GroomBinding = Asset.GroomBinding;
     Out.StaticMesh = Asset.StaticMesh;
     Out.AttachmentSocket = Asset.AttachmentSocket;
     Out.AttachmentTransform = Asset.AttachmentTransform;
@@ -400,7 +402,8 @@ FTMOPResolvedAppearancePart UTMOPAppearanceResolver::ResolvePart(
     FTMOPResolvedAppearancePart Result;
     Result.PartType = PartType;
     const bool bExplicitAsset = !Override.CatalogId.IsNone() ||
-        !Override.MeshOverride.IsNull() || !Override.StaticMeshOverride.IsNull();
+        !Override.MeshOverride.IsNull() || !Override.StaticMeshOverride.IsNull() ||
+        !Override.GroomOverride.IsNull();
     if (Override.bHidden || (bKnownAbsent && !bExplicitAsset))
     {
         Result.bIntentionallyEmpty = true;
@@ -421,7 +424,8 @@ FTMOPResolvedAppearancePart UTMOPAppearanceResolver::ResolvePart(
     Result.bSourceWasUnknown = !bKnown;
     Result.ObscurityAmount = bKnown ? EvidenceObscurity : 1.0f;
     const bool bHasExplicitOverride = !Override.CatalogId.IsNone() ||
-        !Override.MeshOverride.IsNull() || !Override.StaticMeshOverride.IsNull();
+        !Override.MeshOverride.IsNull() || !Override.StaticMeshOverride.IsNull() ||
+        !Override.GroomOverride.IsNull();
     if (!bKnown && !bHasExplicitOverride &&
         PartType != ETMOPAppearancePartType::Body &&
         Profile.AppearanceProfile.UnknownPartStyle ==
@@ -436,6 +440,8 @@ FTMOPResolvedAppearancePart UTMOPAppearanceResolver::ResolvePart(
     {
         Result.CatalogId = Override.CatalogId;
         Result.Mesh = Override.MeshOverride;
+        Result.Groom = Override.GroomOverride;
+        Result.GroomBinding = Override.GroomBindingOverride;
         Result.StaticMesh = Override.StaticMeshOverride;
         Result.AttachmentSocket = Override.AttachmentSocket;
         Result.AttachmentTransform = Override.AttachmentTransform;
@@ -451,7 +457,7 @@ FTMOPResolvedAppearancePart UTMOPAppearanceResolver::ResolvePart(
     }
 
     const bool bNeedsCatalogLookup = Result.Mesh.IsNull() &&
-        Result.StaticMesh.IsNull();
+        Result.StaticMesh.IsNull() && Result.Groom.IsNull();
     if (IsValid(AssetCatalog) &&
         AssetCatalog->GetRowStruct() == FTMOPAppearanceAssetRow::StaticStruct() &&
         bNeedsCatalogLookup)
@@ -510,7 +516,7 @@ FTMOPResolvedAppearancePart UTMOPAppearanceResolver::ResolvePart(
     }
 
     if (Result.CatalogId.IsNone() && Result.Mesh.IsNull() &&
-        Result.StaticMesh.IsNull())
+        Result.StaticMesh.IsNull() && Result.Groom.IsNull())
     {
         Result.CatalogId = UnknownCatalogId;
         Result.bUsesObscuredFallback = true;

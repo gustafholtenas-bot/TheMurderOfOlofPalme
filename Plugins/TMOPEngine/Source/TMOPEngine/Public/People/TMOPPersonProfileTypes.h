@@ -17,6 +17,8 @@ class UAnimInstance;
 class UTexture2D;
 class USoundBase;
 class USkeletalMesh;
+class UGroomAsset;
+class UGroomBindingAsset;
 class UMaterialInterface;
 class UStaticMesh;
 
@@ -787,6 +789,13 @@ struct TMOPENGINE_API FTMOPAppearancePartChoice
     /** Optional direct asset override for bespoke people. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TMOP|Person|Visual Appearance")
     TSoftObjectPtr<USkeletalMesh> MeshOverride;
+
+    /** Optional direct Groom override for this person (Hair slot only). */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TMOP|Person|Visual Appearance")
+    TSoftObjectPtr<UGroomAsset> GroomOverride;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TMOP|Person|Visual Appearance")
+    TSoftObjectPtr<UGroomBindingAsset> GroomBindingOverride;
 
     /** Direct static-mesh override for rigid headwear attached to a socket. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TMOP|Person|Visual Appearance")

@@ -7,6 +7,8 @@
 
 class UMaterialInterface;
 class USkeletalMesh;
+class UGroomAsset;
+class UGroomBindingAsset;
 class UStaticMesh;
 
 /** Body areas hidden by a garment to prevent skin clipping through cloth. */
@@ -100,6 +102,14 @@ struct TMOPENGINE_API FTMOPAppearanceAssetRow : public FTableRowBase
     /** Skinned geometry, including Hair. Hair must share the body's Skeleton asset. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TMOP|Appearance|Asset")
     TSoftObjectPtr<USkeletalMesh> Mesh;
+
+    /** Optional strand Groom for the Hair part. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TMOP|Appearance|Groom")
+    TSoftObjectPtr<UGroomAsset> Groom;
+
+    /** Optional prebuilt Groom binding for the mannequin body. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="TMOP|Appearance|Groom")
+    TSoftObjectPtr<UGroomBindingAsset> GroomBinding;
 
     /** Socket geometry for hats, glasses and facial hair. Hair uses Mesh instead.
      *  These rigid accessories retain Mesh as a legacy fallback. */
@@ -195,6 +205,12 @@ struct TMOPENGINE_API FTMOPResolvedAppearancePart
 
     UPROPERTY(BlueprintReadOnly, Category="TMOP|Appearance")
     TSoftObjectPtr<USkeletalMesh> Mesh;
+
+    UPROPERTY(BlueprintReadOnly, Category="TMOP|Appearance")
+    TSoftObjectPtr<UGroomAsset> Groom;
+
+    UPROPERTY(BlueprintReadOnly, Category="TMOP|Appearance")
+    TSoftObjectPtr<UGroomBindingAsset> GroomBinding;
 
     UPROPERTY(BlueprintReadOnly, Category="TMOP|Appearance")
     TSoftObjectPtr<UStaticMesh> StaticMesh;

@@ -300,7 +300,7 @@ void STMOPPlayerAppearancePanel::RebuildOptions(bool bRepair)
         auto& List = Options.FindOrAdd(Type);
         Director->GetSelectableAssets(Draft, Type, List);
         auto& Part = ATMOPPlayerAppearanceDirector::Choice(Draft, Type);
-        if (bRepair && (!Part.MeshOverride.IsNull() || !Part.StaticMeshOverride.IsNull() ||
+        if (bRepair && (!Part.MeshOverride.IsNull() || !Part.StaticMeshOverride.IsNull() || !Part.GroomOverride.IsNull() ||
             (!Part.CatalogId.IsNone() && !List.Contains(Part.CatalogId))))
         {
             Part = FTMOPAppearancePartChoice();

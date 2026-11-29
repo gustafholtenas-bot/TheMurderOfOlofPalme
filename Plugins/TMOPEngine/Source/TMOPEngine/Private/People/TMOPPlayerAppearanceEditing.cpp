@@ -102,6 +102,8 @@ void ATMOPPlayerAppearanceDirector::GetSelectableAssets(const FTMOPPersonProfile
         const bool bSocket = Type == ETMOPAppearancePartType::Headwear ||
             Type == ETMOPAppearancePartType::Glasses || Type == ETMOPAppearancePartType::FacialHair;
         if (bSocket && Row->StaticMesh.LoadSynchronous()) { Out.AddUnique(Row->CatalogId); continue; }
+        if (Type == ETMOPAppearancePartType::Hair && !Row->Groom.IsNull())
+        { Out.AddUnique(Row->CatalogId); continue; }
         USkeletalMesh* Mesh = Row->Mesh.LoadSynchronous();
         if (Mesh && Mesh->GetSkeleton() == Body->GetSkeleton()) Out.AddUnique(Row->CatalogId);
     }

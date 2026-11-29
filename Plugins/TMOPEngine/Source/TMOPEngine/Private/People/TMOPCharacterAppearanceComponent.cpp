@@ -1,4 +1,5 @@
 #include "People/TMOPCharacterAppearanceComponent.h"
+#include "People/TMOPGroomSupport.h"
 
 #include "Agents/TMOPHistoricalAgent.h"
 #include "Components/ChildActorComponent.h"
@@ -377,7 +378,17 @@ bool UTMOPCharacterAppearanceComponent::ApplyAppearance()
     {
         ApplyBodyAndProportions(Agent);
         ApplyPart(Agent->FaceMesh, ResolvedAppearance.Face, false);
-        ApplySkeletalHair(Agent, ResolvedAppearance.Hair);
+        if (!ResolvedAppearance.Hair.Groom.IsNull())
+        {
+            Agent->HairMesh->SetSkeletalMesh(nullptr);
+            Agent->HairMesh->SetVisibility(false, true);
+            FTMOPGroomSupport::Apply(Agent, Agent->BodyMesh, ResolvedAppearance.Hair);
+        }
+        else
+        {
+            FTMOPGroomSupport::Clear(Agent);
+            ApplySkeletalHair(Agent, ResolvedAppearance.Hair);
+        }
         ApplySocketFaceAccessory(Agent, ResolvedAppearance.FacialHair,
             SocketFacialHairMesh, Agent->FacialHairMesh,
             DefaultFacialHairSocket,
@@ -959,7 +970,8 @@ void UTMOPCharacterAppearanceComponent::SelectHairMaterials(const FTMOPPersonPro
     const auto Select = [this](FTMOPResolvedAppearancePart& Part,
         const FTMOPAppearancePartChoice& Choice, const FName Key)
     {
-        if (Part.bIntentionallyEmpty || !Choice.MaterialOverride.IsNull()) return;
+        if (Part.bIntentionallyEmpty || !Choice.MaterialOverride.IsNull() ||
+            !Part.Groom.IsNull()) return;
         const TSoftObjectPtr<UMaterialInterface>* Material = HairMaterials.Find(Key);
         if (Material && !Material->IsNull()) Part.Material = *Material;
         else

@@ -1,0 +1,19 @@
+{
+  "FileVersion": 3,
+  "Version": 130,
+  "VersionName": "0.0.130",
+  "FriendlyName": "TMOP Engine",
+  "Description": "The Murder of Olof Palme simulation systems",
+  "Category": "TMOP",
+  "CreatedBy": "TMOP",
+  "CanContainContent": true,
+  "IsBetaVersion": true,
+  "Installed": false,
+  "Plugins": [
+    { "Name": "HairStrands", "Enabled": true }
+  ],
+  "Modules": [
+    { "Name": "TMOPEngine", "Type": "Runtime", "LoadingPhase": "Default" },
+    { "Name": "TMOPEngineEditor", "Type": "Editor", "LoadingPhase": "Default" }
+  ]
+}
