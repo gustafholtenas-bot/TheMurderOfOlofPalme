@@ -68,6 +68,15 @@ bool FTMOPPlayerGroomRuntime::Apply(
     const FTMOPResolvedAppearance& Resolved,
     const int32 LocalPlayerIndex)
 {
+    // Catalogue Groom is exclusively managed by FTMOPGroomSupport, which
+    // creates TMOP_AppearanceGroom. The director may call this method twice;
+    // both calls must be harmless and must not create TMOP_Player_Groom.
+    if (!Resolved.Hair.Groom.IsNull())
+    {
+        Clear(Player); // clear any stale legacy groom component
+        return false;
+    }
+
     const UTMOPPlayerGroomSettings* Settings = GetDefault<UTMOPPlayerGroomSettings>();
     if (!IsValid(Player) || !IsValid(Body) || !Settings ||
         !Settings->bEnablePlayerGroom ||

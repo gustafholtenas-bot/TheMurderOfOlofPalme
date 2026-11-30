@@ -1,0 +1,13 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1.0.0",
+  "FriendlyName": "TMOP Appearance Usage Audit",
+  "Description": "Read-only appearance catalog usage and wanted hair mesh audit for TheMurderOfOlofPalme, Unreal Engine 5.8.",
+  "Category": "TMOP",
+  "CreatedBy": "TMOP",
+  "CanContainContent": true,
+  "EnabledByDefault": false,
+  "IsBetaVersion": true,
+  "Plugins": [{"Name": "PythonScriptPlugin", "Enabled": true}]
+}

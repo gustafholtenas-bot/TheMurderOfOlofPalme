@@ -11,7 +11,6 @@
 #include "Materials/MaterialInterface.h"
 #include "People/TMOPAppearanceResolver.h"
 #include "People/TMOPPlayerGroomRuntime.h"
-#include "People/TMOPPlayerGroomRuntime.h"
 #include "People/TMOPCharacterAppearanceComponent.h"
 #include "People/TMOPPersonRegistrySubsystem.h"
 #include "TimerManager.h"
@@ -641,24 +640,33 @@ bool ATMOPPlayerAppearanceDirector::ApplyPlayerAppearance()
             ResolvedAppearance.Face);
         bSuccess &= ApplyResolvedPart(Character, Body, TEXT("TMOP_Player_Hair"),
             ResolvedAppearance.Hair);
-        bSuccess &= FTMOPGroomSupport::Apply(Character, Body, ResolvedAppearance.Hair);
-        // TMOP_PLAYER_GROOM_UE58: only the selected local player gets strand hair.
-        // Keep the old skeletal hair as a zero-cost fallback when no groom is loaded.
-        if (FTMOPPlayerGroomRuntime::Apply(Character, Body, Profile,
-            ResolvedAppearance, PlayerIndex))
+        // A catalogue Groom is owned exclusively by TMOP_AppearanceGroom.
+        // The optional legacy player-Groom runtime must not compete with it.
+        const bool bHasCatalogGroom =
+            !ResolvedAppearance.Hair.bIntentionallyEmpty &&
+            !ResolvedAppearance.Hair.Groom.IsNull();
+        if (bHasCatalogGroom)
         {
-            for (USkeletalMeshComponent* Part : ManagedPartComponents)
-                if (IsValid(Part) && Part->GetFName() == TEXT("TMOP_Player_Hair"))
-                    Part->SetVisibility(false, true);
+            FTMOPPlayerGroomRuntime::Clear(Character);
+            const bool bGroomApplied = FTMOPGroomSupport::Apply(
+                Character, Body, ResolvedAppearance.Hair);
+            bSuccess &= bGroomApplied;
+            if (bGroomApplied)
+                for (USkeletalMeshComponent* Part : ManagedPartComponents)
+                    if (IsValid(Part) && Part->GetFName() == TEXT("TMOP_Player_Hair"))
+                        Part->SetVisibility(false, true);
         }
-        // TMOP_PLAYER_GROOM_UE58: only the selected local player gets strand hair.
-        // Keep the old skeletal hair as a zero-cost fallback when no groom is loaded.
-        if (FTMOPPlayerGroomRuntime::Apply(Character, Body, Profile,
-            ResolvedAppearance, PlayerIndex))
+        else
         {
-            for (USkeletalMeshComponent* Part : ManagedPartComponents)
-                if (IsValid(Part) && Part->GetFName() == TEXT("TMOP_Player_Hair"))
-                    Part->SetVisibility(false, true);
+            FTMOPGroomSupport::Clear(Character);
+            // Legacy Groom is still available for non-catalog hair, once only.
+            if (FTMOPPlayerGroomRuntime::Apply(Character, Body, Profile,
+                ResolvedAppearance, PlayerIndex))
+            {
+                for (USkeletalMeshComponent* Part : ManagedPartComponents)
+                    if (IsValid(Part) && Part->GetFName() == TEXT("TMOP_Player_Hair"))
+                        Part->SetVisibility(false, true);
+            }
         }
         bSuccess &= ApplyResolvedFaceAccessory(Character, Body,
             TEXT("TMOP_Player_FacialHair"), TEXT("TMOP_Player_FacialHair_Static"),
@@ -666,9 +674,10 @@ bool ATMOPPlayerAppearanceDirector::ApplyPlayerAppearance()
             ResolvedAppearance.FacialHair);
     }
     if (ResolvedAppearance.bUsesBespokeMetaHuman)
-        FTMOPPlayerGroomRuntime::Clear(Character); // preserve bespoke head system
-    if (ResolvedAppearance.bUsesBespokeMetaHuman)
-        FTMOPPlayerGroomRuntime::Clear(Character); // preserve bespoke head system
+    {
+        FTMOPGroomSupport::Clear(Character);
+        FTMOPPlayerGroomRuntime::Clear(Character);
+    }
     bSuccess &= ApplyResolvedPart(Character, Body, TEXT("TMOP_Player_Outerwear"),
         ResolvedAppearance.Outerwear);
     bSuccess &= ApplyResolvedPart(Character, Body, TEXT("TMOP_Player_UpperBody"),
@@ -713,7 +722,6 @@ bool ATMOPPlayerAppearanceDirector::ApplyPlayerAppearance()
 void ATMOPPlayerAppearanceDirector::ClearPlayerAppearance()
 {
     FTMOPGroomSupport::Clear(ResolveTargetCharacter());
-    FTMOPPlayerGroomRuntime::Clear(ResolveTargetCharacter());
     FTMOPPlayerGroomRuntime::Clear(ResolveTargetCharacter());
     for (USkeletalMeshComponent* Component : ManagedPartComponents)
     {

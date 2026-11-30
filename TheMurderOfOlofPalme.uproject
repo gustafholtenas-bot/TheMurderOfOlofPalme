@@ -49,6 +49,18 @@
 		{
 			"Name": "AlembicHairImporter",
 			"Enabled": true
+		},
+		{
+			"Name": "TMOPAppearanceUsageAudit",
+			"Enabled": true
+		},
+		{
+			"Name": "TMOPFemaleOuterwearUpdater",
+			"Enabled": true
+		},
+		{
+			"Name": "TMOPHairCatalogBuilder",
+			"Enabled": true
 		}
 	]
 }

@@ -5,6 +5,7 @@
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
 #include "GroomComponent.h"
+#include "GroomAssetPhysics.h"
 #include "Materials/MaterialInterface.h"
 #include "People/TMOPAppearanceAssetTypes.h"
 
@@ -21,6 +22,19 @@ inline UGroomComponent* Find(AActor* Owner)
     for (UGroomComponent* C : Components)
         if (IsValid(C) && C->GetFName() == TEXT("Groom")) return C;
     return nullptr;
+}
+
+// The player director creates this part before applying catalogue Groom.
+// Do not rely on possession: that can happen after the appearance is applied.
+inline bool IsPlayerAppearance(const AActor* Owner)
+{
+    if (!IsValid(Owner)) return false;
+    TArray<USkeletalMeshComponent*> Parts;
+    Owner->GetComponents<USkeletalMeshComponent>(Parts);
+    for (const USkeletalMeshComponent* Part : Parts)
+        if (IsValid(Part) && Part->GetFName() == TEXT("TMOP_Player_Hair"))
+            return true;
+    return false;
 }
 
 inline void Clear(AActor* Owner)
@@ -58,6 +72,7 @@ inline bool Apply(AActor* Owner, USkeletalMeshComponent* Body,
         return false;
     }
 
+    const bool bPlayerGroom = IsPlayerAppearance(Owner);
     UGroomComponent* C = Find(Owner);
     if (!IsValid(C))
     {
@@ -66,6 +81,8 @@ inline bool Apply(AActor* Owner, USkeletalMeshComponent* Body,
         C->SetupAttachment(Body);
         C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         C->SetGenerateOverlapEvents(false);
+        // Let the animated body update before the Groom component.
+        C->AddTickPrerequisiteComponent(Body);
         C->RegisterComponent();
     }
     // Binding: mesh-root attachment, deformation from the saved Binding.
@@ -77,10 +94,42 @@ inline bool Apply(AActor* Owner, USkeletalMeshComponent* Body,
         if (Socket.IsNone() || !Body->DoesSocketExist(Socket))
             Socket = Body->DoesSocketExist(TEXT("head")) ? FName(TEXT("head")) : NAME_None;
     }
-    C->AttachToComponent(Body,
-        FAttachmentTransformRules::SnapToTargetNotIncludingScale, Socket);
-    C->SetRelativeTransform(Hair.AttachmentTransform);
-    C->SetGroomAsset(Asset, Binding, false);
+    // Preserve the original working socket/transform behaviour. In particular,
+    // do NOT separately rewrite Groom->AttachmentName: it is not LocalBone.
+    // Reattaching each appearance refresh can disturb the simulated strands.
+    if (C->GetAttachParent() != Body || C->GetAttachSocketName() != Socket)
+        C->AttachToComponent(Body,
+            FAttachmentTransformRules::SnapToTargetNotIncludingScale, Socket);
+    if (!C->GetRelativeTransform().Equals(Hair.AttachmentTransform))
+        C->SetRelativeTransform(Hair.AttachmentTransform);
+
+    const bool bAssetChanged = (C->GroomAsset != Asset || C->BindingAsset != Binding);
+    bool bSimulationNeedsEnable = false;
+    if (bPlayerGroom)
+    {
+        // These are the settings verified to work when changed manually via F8.
+        // Set once when necessary, not every tick, and do not change wind/forces.
+        auto& Physics = C->SimulationSettings;
+        bSimulationNeedsEnable =
+            !Physics.bOverrideSettings ||
+            !Physics.SolverSettings.bEnableSimulation ||
+            !Physics.SimulationSetup.bLocalSimulation ||
+            Physics.SimulationSetup.LocalBone != TEXT("head");
+
+        Physics.bOverrideSettings = true;
+        Physics.SimulationSetup.bLocalSimulation = true;
+        Physics.SimulationSetup.LocalBone = TEXT("head");
+        Physics.SimulationSetup.bResetSimulation = false;
+        Physics.SolverSettings.bEnableSimulation = true;
+    }
+
+    // Reassigning Groom on every appearance refresh may restart its Niagara
+    // simulation and produce visible lag. Only reassign on real asset changes.
+    if (bAssetChanged)
+        C->SetGroomAsset(Asset, Binding, bPlayerGroom);
+    if (bPlayerGroom && (bAssetChanged || bSimulationNeedsEnable))
+        C->SetEnableSimulation(true);
+
     if (UMaterialInterface* Material = Hair.Material.LoadSynchronous())
         C->SetMaterial(0, Material);
     C->SetVisibility(true);

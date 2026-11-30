@@ -1,0 +1,15 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1.0.0",
+  "FriendlyName": "TMOP NPC Hair Catalog & Color Materials",
+  "Description": "Editor-only: import male/female skeletal hair meshes into DT_TMOP_AppearanceAssets and build shared textured hair color material instances safely.",
+  "Category": "TMOP",
+  "CreatedBy": "TMOP",
+  "CanContainContent": true,
+  "EnabledByDefault": false,
+  "IsBetaVersion": true,
+  "Plugins": [
+    {"Name": "PythonScriptPlugin", "Enabled": true}
+  ]
+}
