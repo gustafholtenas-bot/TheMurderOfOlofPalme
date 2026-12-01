@@ -74,6 +74,10 @@ inline bool Apply(AActor* Owner, USkeletalMeshComponent* Body,
 
     const bool bPlayerGroom = IsPlayerAppearance(Owner);
     UGroomComponent* C = Find(Owner);
+    // The preview recognises this tag for catalogue and legacy player hair.
+    // Add it to existing components too, not only newly created ones.
+    if (bPlayerGroom && IsValid(C))
+        C->ComponentTags.AddUnique(FName(TEXT("TMOP_Player_Groom")));
     if (!IsValid(C))
     {
         C = NewObject<UGroomComponent>(Owner, TEXT("TMOP_AppearanceGroom"));
@@ -85,6 +89,8 @@ inline bool Apply(AActor* Owner, USkeletalMeshComponent* Body,
         C->AddTickPrerequisiteComponent(Body);
         C->RegisterComponent();
     }
+    if (bPlayerGroom)
+        C->ComponentTags.AddUnique(FName(TEXT("TMOP_Player_Groom")));
     // Binding: mesh-root attachment, deformation from the saved Binding.
     // No binding: rigid attachment to the animated head bone if present.
     FName Socket = NAME_None;

@@ -182,18 +182,27 @@ bool ATMOPPlayerAppearanceDirector::ApplyResolvedPart(
         // TMOP_APPEARANCE_V2_20261128: only manually selected clothing materials
         // replace garment surface slots. Original police/guard/catalog materials
         // remain unchanged when MaterialOverride is empty.
-        const bool bManualGarmentSurface = Part.bMaterialExplicitlyOverridden &&
+        const bool bGarment =
             (Part.PartType == ETMOPAppearancePartType::Outerwear ||
              Part.PartType == ETMOPAppearancePartType::UpperBody ||
              Part.PartType == ETMOPAppearancePartType::Trousers ||
              Part.PartType == ETMOPAppearancePartType::Footwear ||
              Part.PartType == ETMOPAppearancePartType::Gloves ||
              Part.PartType == ETMOPAppearancePartType::Scarf);
-        const TArray<FName> SlotNames = bManualGarmentSurface
+        const bool bManualGarmentSurface = Part.bMaterialExplicitlyOverridden && bGarment;
+        // Fabric catalogue materials must honour surface slots too. Previously,
+        // automatic MI_TMOP_Fabric_* applied to ALL slots, including the T-shirt
+        // underneath multi-material jackets.
+        const bool bCatalogFabric = bGarment &&
+            Part.Material.ToSoftObjectPath().ToString().Contains(
+                TEXT("MI_TMOP_Fabric_"), ESearchCase::IgnoreCase);
+        const bool bSurfaceOnly = bManualGarmentSurface || bCatalogFabric;
+        const TArray<FName> SlotNames = bSurfaceOnly &&
+            !Part.SurfaceMaterialSlotNames.IsEmpty()
             ? Component->GetMaterialSlotNames() : TArray<FName>();
         for (int32 Index = 0; Index < Component->GetNumMaterials(); ++Index)
         {
-            if (bManualGarmentSurface)
+            if (bSurfaceOnly)
             {
                 if (Part.SurfaceMaterialSlotNames.IsEmpty() && Index != 0)
                     continue;
@@ -466,6 +475,24 @@ bool ATMOPPlayerAppearanceDirector::ApplyResolvedBody(
     if (!IsValid(Body)) return false;
 
     USkeletalMesh* DesiredBody = ResolvedAppearance.Body.Mesh.LoadSynchronous();
+    // Automatic player bodies follow the selected Manny/Quinn gender.
+    // Preserve explicitly selected custom player bodies.
+    const FTMOPAppearancePartChoice& BodyChoice = Profile.AppearanceProfile.Body;
+    const bool bExplicitBody = !BodyChoice.CatalogId.IsNone() ||
+        !BodyChoice.MeshOverride.IsNull();
+    if (bAutomaticallySelectMannyOrQuinnByGender && !bExplicitBody)
+    {
+        if (Profile.Gender == ETMOPPersonGender::Female)
+        {
+            if (USkeletalMesh* Quinn = FemaleBaseBodyMesh.LoadSynchronous())
+                DesiredBody = Quinn;
+        }
+        else if (Profile.Gender == ETMOPPersonGender::Male)
+        {
+            if (USkeletalMesh* Manny = MaleBaseBodyMesh.LoadSynchronous())
+                DesiredBody = Manny;
+        }
+    }
     if (DesiredBody == nullptr && bAutomaticallySelectMannyOrQuinnByGender)
     {
         switch (Profile.Gender)

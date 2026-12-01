@@ -471,8 +471,23 @@ void STMOPPlayerAppearancePanel::RefreshPreview()
         }
         if (!Copy) continue;
         PreviewActor->AddInstanceComponent(Copy);
-        Copy->SetupAttachment(Root);
-        Copy->SetRelativeTransform(Source->GetComponentTransform().GetRelativeTransform(Player->GetActorTransform()));
+        // Static headwear must remain socket-attached when cloned for preview.
+        const bool bFollowHeadSocket =
+            Cast<UStaticMeshComponent>(Source) != nullptr &&
+            IsValid(PreviewBody) &&
+            Source->GetAttachParent() == Player->GetMesh() &&
+            !Source->GetAttachSocketName().IsNone() &&
+            PreviewBody->DoesSocketExist(Source->GetAttachSocketName());
+        if (bFollowHeadSocket)
+        {
+            Copy->SetupAttachment(PreviewBody, Source->GetAttachSocketName());
+            Copy->SetRelativeTransform(Source->GetRelativeTransform());
+        }
+        else
+        {
+            Copy->SetupAttachment(Root);
+            Copy->SetRelativeTransform(Source->GetComponentTransform().GetRelativeTransform(Player->GetActorTransform()));
+        }
         for (int32 I=0; I<Source->GetNumMaterials(); ++I) Copy->SetMaterial(I, Source->GetMaterial(I));
         Copy->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         Copy->SetCastShadow(false);
@@ -497,7 +512,8 @@ void STMOPPlayerAppearancePanel::RefreshPreview()
         {
             if (!IsValid(SourceGroom) || !SourceGroom->IsVisible() ||
                 SourceGroom->bHiddenInGame ||
-                !SourceGroom->ComponentHasTag(TEXT("TMOP_Player_Groom")) ||
+                !(SourceGroom->ComponentHasTag(TEXT("TMOP_Player_Groom")) ||
+                  SourceGroom->GetFName() == TEXT("TMOP_AppearanceGroom")) ||
                 !IsValid(SourceGroom->GroomAsset.Get())) continue;
 
             UGroomComponent* PreviewGroom = NewObject<UGroomComponent>(PreviewActor.Get());
