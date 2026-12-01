@@ -1,5 +1,6 @@
 #include "People/TMOPCharacterAppearanceComponent.h"
 #include "People/TMOPGroomSupport.h"
+#include "People/TMOPHatFlatMorph.h"
 
 #include "Agents/TMOPHistoricalAgent.h"
 #include "Components/ChildActorComponent.h"
@@ -443,6 +444,16 @@ bool UTMOPCharacterAppearanceComponent::ApplyAppearance()
     ApplyHybridHead(Agent);
     if (!bMetaHuman && !bHybridHeadActive)
         ConfigureHeadAccessoryFit(Agent);
+
+    // TMOP_HAT_FLAT_V1: the hair mesh morph is applied AFTER all body and face
+    // morphs, so normal appearance updates cannot erase it.
+    if (!bMetaHuman && !bHybridHeadActive)
+    {
+        const bool bHatIsWorn =
+            TMOPHatFlatMorph::IsWorn(Agent->HeadwearStaticMesh.Get()) ||
+            TMOPHatFlatMorph::IsWorn(Agent->HeadwearMesh.Get());
+        TMOPHatFlatMorph::Apply(Agent->HairMesh.Get(), bHatIsWorn);
+    }
     ApplyBodyRegionMask(Agent);
     ApplyCollisionAndPresentation(Agent,
         bMetaHuman && bPreserveMetaHumanBodyPlacement);

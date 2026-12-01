@@ -1,5 +1,6 @@
 #include "People/TMOPPlayerAppearanceDirector.h"
 #include "People/TMOPGroomSupport.h"
+#include "People/TMOPHatFlatMorph.h"
 
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -736,6 +737,25 @@ bool ATMOPPlayerAppearanceDirector::ApplyPlayerAppearance()
              Part->GetFName() == TEXT("TMOP_Player_Hair") ||
              Part->GetFName() == TEXT("TMOP_Player_FacialHair"))) continue;
         UTMOPCharacterAppearanceComponent::ApplyMorphs(Part, Profile.AppearanceProfile, BodyBuild);
+    }
+
+    // TMOP_HAT_FLAT_V1: all actual visible headwear (Static Mesh or legacy
+    // Skeletal Mesh) flattens any imported skeletal hair with a Hat_Flat morph.
+    // Groom hair is deliberately unaffected.
+    if (!ResolvedAppearance.bUsesBespokeMetaHuman)
+    {
+        bool bHatIsWorn = TMOPHatFlatMorph::IsWorn(ManagedHeadwearComponent.Get());
+        for (USkeletalMeshComponent* Part : ManagedPartComponents)
+        {
+            if (IsValid(Part) &&
+                Part->GetFName() == TEXT("TMOP_Player_Headwear_Legacy"))
+                bHatIsWorn |= TMOPHatFlatMorph::IsWorn(Part);
+        }
+        for (USkeletalMeshComponent* Part : ManagedPartComponents)
+        {
+            if (IsValid(Part) && Part->GetFName() == TEXT("TMOP_Player_Hair"))
+                TMOPHatFlatMorph::Apply(Part, bHatIsWorn);
+        }
     }
     ApplyBodyRegionMask(Body);
     bHasAppliedAppearance = bSuccess;
