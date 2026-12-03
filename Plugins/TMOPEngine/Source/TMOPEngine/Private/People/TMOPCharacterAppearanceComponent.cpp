@@ -1224,6 +1224,8 @@ bool UTMOPCharacterAppearanceComponent::ApplyHeadwear(
         Agent->HeadwearStaticMesh->RegisterComponent();
     }
     UStaticMeshComponent* Component = Agent->HeadwearStaticMesh;
+    // TMOP_HEADWEAR_FIT_20261203: clear previous hats' material overrides before assigning a new hat.
+    Component->EmptyOverrideMaterials();
     Component->SetStaticMesh(Mesh);
     FName Socket = Part.AttachmentSocket.IsNone()
         ? DefaultHeadwearSocket : Part.AttachmentSocket;
@@ -1244,10 +1246,22 @@ bool UTMOPCharacterAppearanceComponent::ApplyHeadwear(
             ResolvedAppearance.Face.HeadAccessoryFit.HeadwearOffset,
         TEXT("Headwear")));
     Component->SetVisibility(true, true);
+    Component->SetHiddenInGame(false, false);
 
+    // Target only the requested fabric slots; preserve badges, linings and emblems.
+    const TArray<FName> HatSlotNames = Component->GetMaterialSlotNames();
     if (UMaterialInterface* Material = Part.Material.LoadSynchronous())
         for (int32 Index = 0; Index < Component->GetNumMaterials(); ++Index)
         {
+            if (Part.SurfaceMaterialSlotNames.IsEmpty())
+            {
+                if (Index != 0) continue;
+            }
+            else if (!HatSlotNames.IsValidIndex(Index) ||
+                     !Part.SurfaceMaterialSlotNames.Contains(HatSlotNames[Index]))
+            {
+                continue;
+            }
             UMaterialInstanceDynamic* Dynamic =
                 Component->CreateDynamicMaterialInstance(Index, Material);
             if (Dynamic == nullptr) continue;

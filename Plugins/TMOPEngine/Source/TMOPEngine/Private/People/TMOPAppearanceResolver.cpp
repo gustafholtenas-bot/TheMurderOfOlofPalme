@@ -438,7 +438,53 @@ FTMOPResolvedAppearancePart UTMOPAppearanceResolver::ResolvePart(
 
     if (bHasExplicitOverride)
     {
-        Result.CatalogId = Override.CatalogId;
+        // TMOP_HEADWEAR_GENDER_REMAP_20261203: older person records can keep
+        // their original hat IDs; use the sex-fitted Static Mesh if available.
+        FName SelectedCatalogId = Override.CatalogId;
+        if (PartType == ETMOPAppearancePartType::Headwear &&
+            !SelectedCatalogId.IsNone() && IsValid(AssetCatalog))
+        {
+            struct FHatGenderPair { const TCHAR* Male; const TCHAR* Female; };
+            const FHatGenderPair Variants[] = {
+                { TEXT("CAP_DARKBLUE_01"), TEXT("CAP_DARKBLUE_FEMALE_01") },
+                { TEXT("KNIT_CAP_BLACK_01"), TEXT("KNIT_CAP_BLACK_FEMALE_01") },
+                { TEXT("KNIT_CAP_DARKBLUE_01"), TEXT("KNIT_CAP_DARKBLUE_FEMALE_01") },
+                { TEXT("beanie1"), TEXT("KNIT_CAP_BLACK_FEMALE_01") },
+                { TEXT("beanie2"), TEXT("BEANIE2_FEMALE_BLACK_01") },
+                { TEXT("beret"), TEXT("BERET_FEMALE_BLACK_01") },
+                { TEXT("BERET_RED_01"), TEXT("BERET_FEMALE_RED_01") },
+                { TEXT("BERET_DARKBLUE_01"), TEXT("BERET_FEMALE_DARKBLUE_01") },
+                { TEXT("FUR_HAT_DARKBROWN_01"), TEXT("FUR_HAT_DARKBROWN_FEMALE_01") },
+                { TEXT("POLICE_HAT"), TEXT("POLICE_HAT_FEMALE") },
+                { TEXT("ABAB_v\u00E4ktare_basker"), TEXT("ABAB_VAKTARE_BASKER_FEMALE") },
+                { TEXT("mossaoronlappar"), TEXT("MOSSA_ORONLAPPAR_FEMALE_BLACK_01") },
+                { TEXT("MATCH_MOSSAORONLAPPAR_BROWN"), TEXT("MOSSA_ORONLAPPAR_FEMALE_BROWN_01") },
+                { TEXT("toppluvatofs"), TEXT("TOPPLUVA_TOFS_FEMALE_BLACK_01") },
+            };
+            for (const FHatGenderPair& Pair : Variants)
+            {
+                const bool bFemaleToMale = Profile.Gender == ETMOPPersonGender::Male &&
+                    SelectedCatalogId == FName(Pair.Female);
+                const bool bMaleToFemale = Profile.Gender == ETMOPPersonGender::Female &&
+                    SelectedCatalogId == FName(Pair.Male);
+                if (!bFemaleToMale && !bMaleToFemale) continue;
+                const FName AlternativeId(bMaleToFemale ? Pair.Female : Pair.Male);
+                const FTMOPAppearanceAssetRow* Alternative =
+                    AssetCatalog->FindRow<FTMOPAppearanceAssetRow>(
+                        AlternativeId, TEXT("TMOP headwear gender counterpart"), false);
+                if (Alternative && Alternative->PartType == ETMOPAppearancePartType::Headwear &&
+                    !Alternative->StaticMesh.IsNull() &&
+                    Alternative->StaticMesh.LoadSynchronous() != nullptr)
+                {
+                    Diagnostics.Add(FString::Printf(TEXT(
+                        "Headwear gender-fitting: '%s' replaced with '%s'."),
+                        *SelectedCatalogId.ToString(), *AlternativeId.ToString()));
+                    SelectedCatalogId = AlternativeId;
+                }
+                break;
+            }
+        }
+        Result.CatalogId = SelectedCatalogId;
         Result.Mesh = Override.MeshOverride;
         Result.Groom = Override.GroomOverride;
         Result.GroomBinding = Override.GroomBindingOverride;

@@ -423,23 +423,30 @@ bool ATMOPPlayerAppearanceDirector::ApplyResolvedHeadwear(
     }
     Component->AttachToComponent(Body,
         FAttachmentTransformRules::SnapToTargetNotIncludingScale, Socket);
-    Component->SetRelativeTransform(Part.AttachmentTransform * ResolvedAppearance.Face.HeadAccessoryFit.HeadwearOffset);
+    // TMOP_HEADWEAR_FIT_20261203: align an imported Blender hat whose mesh bounds remain at world origin.
+    FTransform HatTransform = Part.AttachmentTransform * ResolvedAppearance.Face.HeadAccessoryFit.HeadwearOffset;
+    const FVector HatBoundsOrigin = Mesh->GetBounds().Origin;
+    if (HatBoundsOrigin.Size() > 75.0f)
+        HatTransform.AddToTranslation(-HatTransform.TransformVector(HatBoundsOrigin));
+    Component->SetRelativeTransform(HatTransform);
     Component->SetVisibility(true, true);
+    Component->SetHiddenInGame(false, false);
 
+    // Honor named material slots; if unspecified recolour only slot zero.
+    const TArray<FName> HatSlotNames = Component->GetMaterialSlotNames();
     if (UMaterialInterface* Material = Part.Material.LoadSynchronous())
         for (int32 Index = 0; Index < Component->GetNumMaterials(); ++Index)
         {
-            // TMOP_APPEARANCE_V2_20261128: keep trims when choosing hat fabric.
-            if (Part.bMaterialExplicitlyOverridden)
+            if (Part.SurfaceMaterialSlotNames.IsEmpty())
             {
-                if (Part.SurfaceMaterialSlotNames.IsEmpty() && Index != 0)
-                    continue;
-                const TArray<FName> SlotNames = Component->GetMaterialSlotNames();
-                if (!Part.SurfaceMaterialSlotNames.IsEmpty() &&
-                    (!SlotNames.IsValidIndex(Index) ||
-                     !Part.SurfaceMaterialSlotNames.Contains(SlotNames[Index])))
-                    continue;
+                if (Index != 0) continue;
             }
+            else if (!HatSlotNames.IsValidIndex(Index) ||
+                     !Part.SurfaceMaterialSlotNames.Contains(HatSlotNames[Index]))
+            {
+                continue;
+            }
+            // TMOP_APPEARANCE_V2_20261128: keep trims when choosing hat fabric.
             UMaterialInstanceDynamic* Dynamic =
                 Component->CreateDynamicMaterialInstance(Index, Material);
             if (Dynamic == nullptr) continue;
