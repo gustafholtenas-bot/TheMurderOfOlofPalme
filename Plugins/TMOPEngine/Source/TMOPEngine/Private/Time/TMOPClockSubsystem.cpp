@@ -217,6 +217,17 @@ void UTMOPClockSubsystem::CommitHistoricalTime(const FTMOPTime Time)
     PublishHistoricalTime();
 }
 
+void UTMOPClockSubsystem::CommitCinematicSample(double Time)
+{
+    CurrentTimeSeconds = FMath::FloorToInt(Time);
+    FractionalSeconds = Time - CurrentTimeSeconds;
+    if (LastPublishedHistoricalSecond != CurrentTimeSeconds)
+    {
+        LastPublishedHistoricalSecond = CurrentTimeSeconds;
+        OnSecondChanged.Broadcast(GetCurrentTime());
+    }
+}
+
 void UTMOPClockSubsystem::PublishHistoricalTime()
 {
     if (LastPublishedHistoricalSecond == CurrentTimeSeconds) return;

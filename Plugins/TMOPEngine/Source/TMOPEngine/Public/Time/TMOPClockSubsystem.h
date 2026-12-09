@@ -40,6 +40,7 @@ public:
     bool bRecordingAuthoritativeBake = false;
     void CommitHistoricalTime(FTMOPTime Time);
     void PublishHistoricalTime();
+    void CommitCinematicSample(double Time);
 
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     virtual void Deinitialize() override;

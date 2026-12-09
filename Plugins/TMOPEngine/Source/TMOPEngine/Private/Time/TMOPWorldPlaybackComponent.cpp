@@ -821,6 +821,23 @@ void UTMOPWorldPlaybackComponent::CancelScrub(UObject* Owner)
     GetWorld()->GetGameInstance()->GetSubsystem<UTMOPClockSubsystem>()->ReleasePause(this, SeekPause);
 }
 
+bool UTMOPWorldPlaybackComponent::ApplyCinematicSample(double Time, bool bJump)
+{
+    if (!bReady || IsBusy() || IsScrubbing() || !FMath::IsFinite(Time)) return false;
+    auto* Clock = GetWorld()->GetGameInstance()->GetSubsystem<UTMOPClockSubsystem>();
+    if (!Clock || Clock->bRecordingAuthoritativeBake) return false;
+    Time = FMath::Clamp(Time, double(Tape.StartSecond), double(Tape.EndSecond));
+    if (!Evaluate(Time, bJump)) return false;
+    Clock->CommitCinematicSample(Time);
+    if (bJump)
+    {
+        for (auto* Player : UTMOPLocalMultiplayerSubsystem::GetPlayers(this))
+            if (auto* Radio = Player->FindComponentByClass<UTMOPPlayerRadioComponent>()) Radio->RestoreAfterTimeSeek();
+        for (TActorIterator<ATMOPRecordedCallDirector> It(GetWorld()); It; ++It) It->SynchronizeToClock();
+    }
+    return true;
+}
+
 bool UTMOPWorldPlaybackComponent::RequestSeek(double RequestedSecond, UObject* Owner)
 {
     if (!bReady || IsBusy() || !FMath::IsFinite(RequestedSecond) ||

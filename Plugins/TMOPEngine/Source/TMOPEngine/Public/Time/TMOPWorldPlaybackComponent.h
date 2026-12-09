@@ -133,6 +133,7 @@ public:
     bool VerifyRepeatability();
     bool BeginScrub(UObject* Owner);
     void CancelScrub(UObject* Owner);
+    bool ApplyCinematicSample(double Time, bool bJump);
     bool RequestSeek(double RequestedSecond, UObject* Owner = nullptr);
     bool IsReady() const { return bReady; }
     bool IsRecording() const { return bRecording; }
