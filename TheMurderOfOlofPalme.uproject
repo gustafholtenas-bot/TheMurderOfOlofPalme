@@ -61,6 +61,10 @@
 		{
 			"Name": "TMOPHairCatalogBuilder",
 			"Enabled": true
+		},
+		{
+			"Name": "MovieRenderPipeline",
+			"Enabled": true
 		}
 	]
 }
